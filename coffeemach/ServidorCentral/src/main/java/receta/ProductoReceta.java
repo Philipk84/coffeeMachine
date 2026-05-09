@@ -1,0 +1,190 @@
+package receta;
+
+import java.util.List;
+import java.util.Map;
+
+import com.zeroc.Ice.Communicator;
+import com.zeroc.Ice.Current;
+
+import modelo.ConexionBD;
+import modelo.ManejadorDatos;
+import servicios.RecetaService;
+
+public class ProductoReceta implements RecetaService {
+
+    private Communicator communicator;
+
+    /**
+     * @param communicator the communicator to set
+     */
+    public void setCommunicator(Communicator communicator) {
+        this.communicator = communicator;
+    }
+
+    @Override
+    public String[] consultarIngredientes(Current current) {
+        ConexionBD cbd = new ConexionBD(communicator);
+        cbd.conectarBaseDatos();
+        ManejadorDatos md = new ManejadorDatos();
+        md.setConexion(cbd.getConnection());
+
+        String[] ret = md.consultarIngredientes();
+
+        cbd.cerrarConexion();
+
+        return ret;
+    }
+
+    @Override
+    public String[] consultarRecetas(Current current) {
+        ConexionBD cbd = new ConexionBD(communicator);
+        cbd.conectarBaseDatos();
+        ManejadorDatos md = new ManejadorDatos();
+        md.setConexion(cbd.getConnection());
+
+        String[] ret = md.consultarRecetas();
+
+        cbd.cerrarConexion();
+
+        return ret;
+    }
+
+    @Override
+    public String[] consultarProductos(Current current) {
+        ConexionBD cbd = new ConexionBD(communicator);
+        cbd.conectarBaseDatos();
+        ManejadorDatos md = new ManejadorDatos();
+        md.setConexion(cbd.getConnection());
+
+        List<String> listaAsociada = md.consultaRecetasCompleta();
+
+        cbd.cerrarConexion();
+
+        if (listaAsociada != null) {
+
+            String[] retorno = new String[listaAsociada.size()];
+
+            for (int i = 0; i < listaAsociada.size(); i++) {
+
+                retorno[i] = listaAsociada.get(i);
+            }
+
+            return retorno;
+        }
+
+        return null;
+    }
+
+    @Override
+    public void definirProducto(String nombre, int precio, Map<String, Integer> ingredientes, Current current) {
+        ConexionBD cbd = new ConexionBD(communicator);
+        cbd.conectarBaseDatos();
+        ManejadorDatos md = new ManejadorDatos();
+        md.setConexion(cbd.getConnection());
+
+        md.registrarReceta(nombre, precio);
+        int idReceta = buscarIdPorNombre(md.consultarRecetas(), nombre);
+
+        if (idReceta > 0 && ingredientes != null) {
+            for (Map.Entry<String, Integer> entrada : ingredientes.entrySet()) {
+                int idIngrediente = resolverIdIngrediente(md, entrada.getKey());
+                int cantidad = entrada.getValue();
+
+                if (idIngrediente > 0 && cantidad > 0) {
+                    md.registrarRecetaIngrediente(idReceta, idIngrediente, cantidad);
+                }
+            }
+        }
+
+        cbd.cerrarConexion();
+    }
+
+    @Override
+    public void borrarReceta(int cod, Current current) {
+        ConexionBD cbd = new ConexionBD(communicator);
+        cbd.conectarBaseDatos();
+        ManejadorDatos md = new ManejadorDatos();
+        md.setConexion(cbd.getConnection());
+
+        md.borrarReceta(cod);
+
+        cbd.cerrarConexion();
+    }
+
+    @Override
+    public void definirRecetaIngrediente(int idReceta, int idIngrediente, int valor, Current current) {
+
+        ConexionBD cbd = new ConexionBD(communicator);
+        cbd.conectarBaseDatos();
+        ManejadorDatos md = new ManejadorDatos();
+        md.setConexion(cbd.getConnection());
+
+        md.registrarRecetaIngrediente(idReceta, idIngrediente, valor);
+
+        cbd.cerrarConexion();
+    }
+
+    @Override
+    public String registrarReceta(String nombre, int precio, Current current) {
+        ConexionBD cbd = new ConexionBD(communicator);
+        cbd.conectarBaseDatos();
+        ManejadorDatos md = new ManejadorDatos();
+        md.setConexion(cbd.getConnection());
+
+        String ret = md.registrarReceta(nombre, precio);
+
+        cbd.cerrarConexion();
+
+        return ret;
+    }
+
+    @Override
+    public String registrarIngrediente(String nombre, Current current) {
+        ConexionBD cbd = new ConexionBD(communicator);
+        cbd.conectarBaseDatos();
+        ManejadorDatos md = new ManejadorDatos();
+        md.setConexion(cbd.getConnection());
+
+        String ret = md.registrarIngrediente(nombre);
+
+        cbd.cerrarConexion();
+
+        return ret;
+    }
+
+
+    private int resolverIdIngrediente(ManejadorDatos md, String llaveIngrediente) {
+        try {
+            return Integer.parseInt(llaveIngrediente);
+        } catch (NumberFormatException e) {
+            // La llave puede llegar como nombre del ingrediente.
+        }
+
+        int idExistente = buscarIdPorNombre(md.consultarIngredientes(), llaveIngrediente);
+        if (idExistente > 0) {
+            return idExistente;
+        }
+
+        md.registrarIngrediente(llaveIngrediente);
+        return buscarIdPorNombre(md.consultarIngredientes(), llaveIngrediente);
+    }
+
+    private int buscarIdPorNombre(String[] datos, String nombre) {
+        if (datos == null || nombre == null) {
+            return -1;
+        }
+
+        for (String dato : datos) {
+            String[] partes = dato.split("-");
+            if (partes.length >= 2 && partes[1].trim().equalsIgnoreCase(nombre.trim())) {
+                try {
+                    return Integer.parseInt(partes[0].trim());
+                } catch (NumberFormatException e) {
+                    return -1;
+                }
+            }
+        }
+        return -1;
+    }
+
+}
