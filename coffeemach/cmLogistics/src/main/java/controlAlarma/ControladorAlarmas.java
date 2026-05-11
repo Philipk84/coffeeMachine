@@ -2,6 +2,7 @@ package controlAlarma;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import servicios.ServicioAbastecimientoPrx;
 import servicios.ServicioBodegaPrx;
@@ -13,16 +14,16 @@ import zonaGeografica.ZonaGeografica;
 public class ControladorAlarmas {
 
     private final ServicioComLogisticaPrx servidorCentral;
-    private final ServicioAbastecimientoPrx maquinaCafe;
+    private final Map<Integer, ServicioAbastecimientoPrx> maquinasCafe;
     private final ServicioBodegaPrx bodegaCentral;
     private final ZonaGeografica zonaGeografica = new ZonaGeografica();
     private int consecutivoOrdenTrabajo = 1;
 
     public ControladorAlarmas(ServicioComLogisticaPrx servidorCentral,
-                              ServicioAbastecimientoPrx maquinaCafe,
+                              Map<Integer, ServicioAbastecimientoPrx> maquinasCafe,
                               ServicioBodegaPrx bodegaCentral) {
         this.servidorCentral = servidorCentral;
-        this.maquinaCafe = maquinaCafe;
+        this.maquinasCafe = maquinasCafe;
         this.bodegaCentral = bodegaCentral;
     }
 
@@ -37,9 +38,11 @@ public class ControladorAlarmas {
     public List<AlarmaPendiente> consultarAlarmasPendientes(int codigoOperador) {
         List<String> datos = servidorCentral.asignacionMaquinasDesabastecidas(codigoOperador);
         List<AlarmaPendiente> alarmas = new ArrayList<>();
+
         if (datos == null) {
             return alarmas;
         }
+
         for (String dato : datos) {
             try {
                 alarmas.add(AlarmaPendiente.desdeCadena(dato));
@@ -47,6 +50,7 @@ public class ControladorAlarmas {
                 System.out.println("No se pudo interpretar alarma: " + dato);
             }
         }
+
         return alarmas;
     }
 
@@ -58,7 +62,19 @@ public class ControladorAlarmas {
         AlarmaPendiente alarma = ordenTrabajo.getAlarma();
         ordenTrabajo.setEstado(EstadoOrdenTrabajo.EN_PROCESO);
 
+        ServicioAbastecimientoPrx maquinaCafe = maquinasCafe.get(alarma.getCodMaquina());
+
+        if (maquinaCafe == null) {
+            ordenTrabajo.setEstado(EstadoOrdenTrabajo.GENERADA);
+
+            return "No hay endpoint configurado para la maquina "
+                    + alarma.getCodMaquina()
+                    + ". Revise CmLogistic.cfg y agregue una propiedad MaquinaCafe."
+                    + alarma.getCodMaquina();
+        }
+
         String ruta = zonaGeografica.calcularRuta(alarma.getUbicacion());
+
         String ordenEntrega = bodegaCentral.generarOrdenEntrega(
                 alarma.getCodMaquina(),
                 alarma.getTipoAlarma(),
@@ -66,13 +82,17 @@ public class ControladorAlarmas {
         );
 
         int idOrdenEntrega = extraerIdOrdenEntrega(ordenEntrega);
+
         String comprobante = bodegaCentral.entregarMateriales(
                 idOrdenEntrega,
                 alarma.getCodMaquina(),
                 alarma.getTipoAlarma()
         );
 
-        maquinaCafe.abastecer(alarma.getCodMaquina(), alarma.getTipoAlarma());
+        maquinaCafe.abastecer(
+                alarma.getCodMaquina(),
+                alarma.getTipoAlarma()
+        );
 
         bodegaCentral.registrarRecepcionMateriales(
                 idOrdenEntrega,
@@ -82,7 +102,10 @@ public class ControladorAlarmas {
         ordenTrabajo.setComprobanteBodega(comprobante);
         ordenTrabajo.setEstado(EstadoOrdenTrabajo.RESUELTA);
 
-        return ruta + "\n" + ordenTrabajo + "\nOrden entrega: " + ordenEntrega + "\nComprobante: " + comprobante;
+        return ruta
+                + "\n" + ordenTrabajo
+                + "\nOrden entrega: " + ordenEntrega
+                + "\nComprobante: " + comprobante;
     }
 
     private int extraerIdOrdenEntrega(String ordenEntrega) {
